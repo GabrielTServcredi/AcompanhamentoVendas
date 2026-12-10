@@ -11,7 +11,7 @@ from sales_api import ApiError
 
 app = Flask(__name__)
 app.config['TRUSTED_HOSTS'] = ['localhost', '127.0.0.1']
-MAX_REPORT_DAYS = 365
+MAX_REPORT_DAYS = 180
 groups = {'inss': 'INSS', 'exercito': 'Exército', 'outros': 'Outros'}
 
 def sales_group(record):
