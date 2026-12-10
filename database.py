@@ -30,8 +30,8 @@ def execute(sql, parameters=None):
         raise RuntimeError("Configure SALES_SQLSERVER_CONNECTION_STRING no .env.")
 
     # The queries come from the application. Bind every filter as a driver parameter.
-    names = re.findall(r":([a-z_]+)", sql)
-    query = re.sub(r":([a-z_]+)", "?", sql)
+    names = re.findall(r":([a-z_][a-z_0-9]*)", sql)
+    query = re.sub(r":([a-z_][a-z_0-9]*)", "?", sql)
     query = re.sub(r"\bFROM vendas\b", "FROM dbo.vw_acompanhamento_vendas", query)
     arguments = [(parameters or {})[name] for name in names]
     try:

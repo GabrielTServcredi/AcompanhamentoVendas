@@ -22,7 +22,7 @@
             <label>Data inicial<input name="inicio" type="date" required value="{{ f.inicio }}"></label>
             <label>Data final<input name="fim" type="date" required value="{{ f.fim }}"></label>
             <label>Via<input name="via" maxlength="80" placeholder="Ex. DIGITAL" value="{{ f.via }}"></label>
-            <label>NR<input name="nr" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" placeholder="Ex. 000001"
+            <label>NR<input name="nr" maxlength="658" placeholder="Ex. 000001, 000002" title="Separe os NRs por vírgula"
                     value="{{ f.nr }}"></label>
             <button>Buscar</button>
         </form>
@@ -43,43 +43,39 @@
                         {% for key, label in groups.items() %}
                         {% set count, gross = breakdown.get(key, (0, 0)) %}
                         <tr{% if key == selected %} class="base"{% endif %}>
-                            <th scope="row"><a href="{{ url_for('index', grupo=key, _anchor='detalhe', **f) }}"{% if key == selected %} aria-current="true"{% endif %}>{{ label }}</a></th>
+                            <th scope="row"><a data-sales-group="{{ key }}" data-group-label="{{ label }}" href="{{ url_for('index', grupo=key, _anchor='detalhe', **f) }}"{% if key == selected %} aria-current="true"{% endif %}>{{ label }}</a></th>
                             <td>{{ count }}</td><td>{{ gross|reais }}</td>
                         </tr>
                         {% endfor %}
                         <tr class="base">
-                            <th scope="row"><a href="{{ url_for('index', _anchor='detalhe', **f) }}"{% if not selected %} aria-current="true"{% endif %}>Total</a></th>
+                            <th scope="row"><a data-sales-group="" href="{{ url_for('index', _anchor='detalhe', **f) }}"{% if not selected %} aria-current="true"{% endif %}>Total</a></th>
                             <td>{{ total_count }}</td><td>{{ total_gross|reais }}</td>
                         </tr>
                     </tbody>
                 </table>
             </div>
         </section>
-        <section aria-labelledby="detalhe">
+        <section aria-labelledby="detalhe" data-selected-group="{{ selected }}">
             <div class="bar">
                 <h2 id="detalhe">Detalhe das vendas{% if selected %} · {{ groups[selected] }}{% endif %}</h2>
-                {% if selected %}
-                <a href="{{ url_for('index', _anchor='detalhe', **f) }}">Mostrar todos os convênios</a>
-                {% endif %}
-                <a class="button" href="{{ url_for('export', kind='venda', grupo=selected, **f) }}">Baixar analítico</a>
+                <a id="mostrar-todos" data-sales-group="" href="{{ url_for('index', _anchor='detalhe', **f) }}"{% if not selected %} hidden{% endif %}>Mostrar todos os convênios</a>
+                <a id="exportar-analitico" class="button" href="{{ url_for('export', kind='venda', grupo=selected, **f) }}">Baixar analítico</a>
             </div>
-            {% if composition %}
-            <div class="scroll" tabindex="0" role="region" aria-label="Composição por convênio">
+            {% for group, items in composition.items() if items %}
+            <div class="scroll" tabindex="0" role="region" aria-label="Composição por convênio" data-composition="{{ group }}"{% if group != selected %} hidden{% endif %}>
                 <table>
                     <caption>Composição do grupo</caption>
                     <thead><tr><th scope="col">Convênio original</th><th scope="col">Registros</th><th scope="col">Valor bruto</th></tr></thead>
                     <tbody>
-                        {% for label, (count, gross) in composition %}
+                        {% for label, (count, gross) in items %}
                         <tr><th scope="row">{{ label }}</th><td>{{ count }}</td><td>{{ gross|reais }}</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-            {% endif %}
-            {% if not detail %}
-            <p>Nenhuma venda encontrada para os filtros aplicados.</p>
-            {% else %}
-            <div class="scroll" tabindex="0" role="region" aria-label="Registros de vendas" id="tabela-vendas">
+            {% endfor %}
+            <p id="vendas-vazias"{% if detail and (not selected or composition[selected]) %} hidden{% endif %}>Nenhuma venda encontrada para os filtros aplicados.</p>
+            <div class="scroll" tabindex="0" role="region" aria-label="Registros de vendas" id="tabela-vendas"{% if not detail or (selected and not composition[selected]) %} hidden{% endif %}>
                 <table>
                     <thead><tr>
                         <th scope="col">Data</th><th scope="col">NR</th><th scope="col">Convênio original</th>
@@ -87,7 +83,7 @@
                     </tr></thead>
                     <tbody>
                         {% for sale in detail %}
-                        <tr>
+                        <tr data-row-group="{{ sales_group(sale) }}"{% if selected and sales_group(sale) != selected %} hidden{% endif %}>
                             <th scope="row">{{ sale.data_venda|data_venda_br }}</th>
                             <td>{{ sale.nr }}</td><td>{{ sale.convenio }}</td><td>{{ sale.via }}</td><td>{{ sale.operacao }}</td>
                             <td>{{ sale.bruto|reais }}</td><td>{{ sale.liquido|reais }}</td>
@@ -101,7 +97,7 @@
                 <span data-page="status" role="status"></span>
                 <button type="button" class="page-arrow" data-page="next" aria-label="Próxima página">→</button>
             </nav>
-            {% endif %}
+            
         </section>
         {% endif %}
     </main>

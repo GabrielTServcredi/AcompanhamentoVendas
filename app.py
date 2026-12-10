@@ -57,8 +57,11 @@ def filters(default=False):
     if len(values['via']) > 80:
         return values, 'Informe uma via de até 80 caracteres.'
     values['via'] = values['via'].upper()
-    if values['nr'] and not re.fullmatch('[0-9]{1,20}', values['nr']):
-        return values, 'Informe um NR numérico de até 20 dígitos.'
+    if values['nr']:
+        numbers = [number.strip() for number in values['nr'].split(',')]
+        if len(numbers) > 30 or any(not re.fullmatch(r'[0-9]{1,20}', number) for number in numbers):
+            return values, 'Informe até 30 NRs de até 20 dígitos, separados por vírgula.'
+        values['nr'] = ', '.join(dict.fromkeys(numbers))
     return values, None
 
 @app.errorhandler(ApiError)
@@ -75,13 +78,18 @@ def index():
     searched = bool(request.args) and not error
     records = filtered_sales(execute, values, 'venda') if searched else []
     breakdown = totals(records, sales_group)
-    detail = [record for record in records if not selected or sales_group(record) == selected]
-    composition = totals(detail, lambda record: record['convenio'] or 'Sem convênio') if selected else {}
+    by_group = {key: [] for key in groups}
+    for record in records:
+        by_group[sales_group(record)].append(record)
+    composition = {
+        key: sorted(totals(items, lambda record: record['convenio'] or 'Sem convênio').items())
+        for key, items in by_group.items()
+    }
     return render_template(
         'index.html', f=values, error=error, groups=groups,
         searched=searched, selected=selected, breakdown=breakdown,
-        detail=detail,
-        composition=sorted(composition.items()), total_count=len(records),
+        detail=records, sales_group=sales_group,
+        composition=composition, total_count=len(records),
         total_gross=sum(record['bruto'] for record in records),
     ), 400 if error else 200
 

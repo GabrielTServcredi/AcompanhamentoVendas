@@ -108,7 +108,14 @@ def execute(uri, sql, parameters=()):
         connection.execute("PRAGMA query_only = ON")
         return connection.execute(sql, parameters).fetchall()
 
+def nr_condition(filters):
+    numbers = filters['nr'].split(', ') if filters['nr'] else []
+    bindings = {f'nr_{index}': number for index, number in enumerate(numbers)}
+    placeholders = ', '.join(f':{key}' for key in bindings)
+    return (f'nr IN ({placeholders})' if bindings else '1 = 1'), {**filters, **bindings}
+
 def filtered_sales(query, filters, category=None):
+    nr_clause, parameters = nr_condition(filters)
     # Predicates come exclusively from the fixed category table.
     predicate = "1"
     if category is not None:
@@ -118,12 +125,13 @@ def filtered_sales(query, filters, category=None):
         SELECT * FROM vendas
         WHERE data_venda BETWEEN :inicio AND :fim
           AND (:via = '' OR UPPER(TRIM(via)) = :via)
-          AND (:nr = '' OR nr = :nr)
+          AND ({nr_clause})
           AND ({predicate})
         ORDER BY data_venda DESC, nr
-    """, filters)
+    """, parameters)
 
 def summary(query, filters):
+    nr_clause, parameters = nr_condition(filters)
     from decimal import Decimal
 
     selections = ", ".join(
@@ -133,8 +141,8 @@ def summary(query, filters):
     records = query(f"""
         SELECT convenio, bruto, {selections} FROM vendas
         WHERE data_venda BETWEEN :inicio AND :fim
-          AND (:via = '' OR UPPER(TRIM(via)) = :via) AND (:nr = '' OR nr = :nr)
-    """, filters)
+          AND (:via = '' OR UPPER(TRIM(via)) = :via) AND ({nr_clause})
+    """, parameters)
     result = []
     denominators = [0] * 4
     for index, (key, (label, _, _)) in enumerate(CATEGORIES.items()):
