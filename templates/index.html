@@ -6,6 +6,7 @@
     <title>Acompanhamento de vendas</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='pagination.js') }}" defer></script>
 </head>
 
 <body>
@@ -20,16 +21,7 @@
         <form method="get" action="/">
             <label>Data inicial<input name="inicio" type="date" required value="{{ f.inicio }}"></label>
             <label>Data final<input name="fim" type="date" required value="{{ f.fim }}"></label>
-            <label>Via
-                <select name="via">
-                    <option value="">Todas</option>
-                    {% for via in vias %}
-                        <option {% if f.via==via %}selected{% endif %}>
-                            {{ via }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </label>
+            <label>Via<input name="via" maxlength="80" placeholder="Ex. DIGITAL" value="{{ f.via }}"></label>
             <label>NR<input name="nr" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" placeholder="Ex. 000001"
                     value="{{ f.nr }}"></label>
             <button>Buscar</button>
@@ -87,7 +79,7 @@
             {% if not detail %}
             <p>Nenhuma venda encontrada para os filtros aplicados.</p>
             {% else %}
-            <div class="scroll" tabindex="0" role="region" aria-label="Registros de vendas">
+            <div class="scroll" tabindex="0" role="region" aria-label="Registros de vendas" id="tabela-vendas">
                 <table>
                     <thead><tr>
                         <th scope="col">Data</th><th scope="col">NR</th><th scope="col">Convênio original</th>
@@ -104,18 +96,10 @@
                     </tbody>
                 </table>
             </div>
-            <nav class="pagination" aria-label="Paginação das vendas">
-                {% if page > 1 %}
-                <a class="page-arrow" aria-label="Página anterior" rel="prev" href="{{ url_for('index', grupo=selected, pagina=page-1, _anchor='detalhe', **f) }}">←</a>
-                {% else %}
-                <span class="page-arrow" aria-hidden="true">←</span>
-                {% endif %}
-                <span>{{ first_record }}–{{ last_record }} de {{ detail_count }} registros · Página {{ page }} de {{ page_count }}</span>
-                {% if page < page_count %}
-                <a class="page-arrow" aria-label="Próxima página" rel="next" href="{{ url_for('index', grupo=selected, pagina=page+1, _anchor='detalhe', **f) }}">→</a>
-                {% else %}
-                <span class="page-arrow" aria-hidden="true">→</span>
-                {% endif %}
+            <nav class="pagination" aria-label="Paginação das vendas" hidden>
+                <button type="button" class="page-arrow" data-page="previous" aria-label="Página anterior">←</button>
+                <span data-page="status" role="status"></span>
+                <button type="button" class="page-arrow" data-page="next" aria-label="Próxima página">→</button>
             </nav>
             {% endif %}
         </section>

@@ -87,7 +87,7 @@ td:last-child { text-align: right; }
 thead th:first-child { text-align: left; padding-left: 20px; }
 thead th:not(:first-child) { text-align: right; }
 
-.pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; color: var(--muted); text-align: center; }
+.pagination:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; color: var(--muted); text-align: center; }
 .page-arrow { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; }
-a.page-arrow:hover { background: var(--highlight); }
-span.page-arrow { opacity: .55; }
+button.page-arrow:not(:disabled):hover { background: var(--hover); }
+button.page-arrow:disabled { opacity: .55; cursor: default; }

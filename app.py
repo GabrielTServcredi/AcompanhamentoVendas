@@ -4,7 +4,7 @@ from decimal import Decimal
 import re
 from flask import Flask, request, render_template, send_file, abort
 from openpyxl import Workbook
-from sales import CATEGORIES, VIAS, CANCELAMENTOS, filtered_sales
+from sales import CATEGORIES, CANCELAMENTOS, filtered_sales
 from database import backend, execute
 from sales_api import ApiError
 
@@ -54,8 +54,9 @@ def filters(default=False):
             raise ValueError
     except ValueError:
         return values, 'Informe um intervalo de datas válido.'
-    if values['via'] and values['via'] not in VIAS:
-        return values, 'Selecione uma via válida.'
+    if len(values['via']) > 80:
+        return values, 'Informe uma via de até 80 caracteres.'
+    values['via'] = values['via'].upper()
     if values['nr'] and not re.fullmatch('[0-9]{1,20}', values['nr']):
         return values, 'Informe um NR numérico de até 20 dígitos.'
     return values, None
@@ -63,7 +64,7 @@ def filters(default=False):
 @app.errorhandler(ApiError)
 def api_error(error):
     values = {key: request.args.get(key, '') for key in ('inicio', 'fim', 'via', 'nr')}
-    return render_template('index.html', f=values, error=str(error), vias=VIAS, groups=groups, rows=[]), 502
+    return render_template('index.html', f=values, error=str(error), groups=groups, rows=[]), 502
 
 @app.get('/')
 def index():
@@ -76,17 +77,10 @@ def index():
     breakdown = totals(records, sales_group)
     detail = [record for record in records if not selected or sales_group(record) == selected]
     composition = totals(detail, lambda record: record['convenio'] or 'Sem convênio') if selected else {}
-    page_size = 30
-    detail_count = len(detail)
-    page_count = max(1, (detail_count + page_size - 1) // page_size)
-    page = min(max(request.args.get('pagina', 1, type=int), 1), page_count)
-    offset = (page - 1) * page_size
     return render_template(
-        'index.html', f=values, error=error, vias=VIAS, groups=groups,
+        'index.html', f=values, error=error, groups=groups,
         searched=searched, selected=selected, breakdown=breakdown,
-        detail=detail[offset:offset + page_size], page=page, page_count=page_count,
-        detail_count=detail_count, first_record=offset + 1,
-        last_record=min(offset + page_size, detail_count),
+        detail=detail,
         composition=sorted(composition.items()), total_count=len(records),
         total_gross=sum(record['bruto'] for record in records),
     ), 400 if error else 200

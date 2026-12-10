@@ -117,7 +117,7 @@ def filtered_sales(query, filters, category=None):
     return query(f"""
         SELECT * FROM vendas
         WHERE data_venda BETWEEN :inicio AND :fim
-          AND (:via = '' OR via = :via)
+          AND (:via = '' OR UPPER(TRIM(via)) = :via)
           AND (:nr = '' OR nr = :nr)
           AND ({predicate})
         ORDER BY data_venda DESC, nr
@@ -133,7 +133,7 @@ def summary(query, filters):
     records = query(f"""
         SELECT convenio, bruto, {selections} FROM vendas
         WHERE data_venda BETWEEN :inicio AND :fim
-          AND (:via = '' OR via = :via) AND (:nr = '' OR nr = :nr)
+          AND (:via = '' OR UPPER(TRIM(via)) = :via) AND (:nr = '' OR nr = :nr)
     """, filters)
     result = []
     denominators = [0] * 4
