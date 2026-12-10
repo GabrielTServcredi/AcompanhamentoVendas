@@ -36,54 +36,90 @@
         </form>
         {% if error %}
             <p role="alert" class="error">{{ error }}</p>
-        {% elif not rows %}
+        {% elif not searched %}
         <p>Selecione o período e clique em Buscar para consultar as vendas.</p>
         {% else %}
-        <section>
+        <section aria-labelledby="resumo">
             <div class="bar">
-                <h2>Resumo por categoria</h2>
-                <a class="button" href="{{ url_for('export',kind='resumo',**f) }}">Baixar resumo</a>
+                <h2 id="resumo">Resumo de vendas</h2>
+                <a class="button" href="{{ url_for('export', kind='resumo', **f) }}">Baixar resumo</a>
             </div>
-            {% if not rows[0][2][3][0] %}
-                <p>Nenhuma venda encontrada para os filtros aplicados.</p>
-            {% endif %}
-            <div class="scroll" tabindex="0" role="region" aria-label="Categorias de vendas">
+            <div class="scroll" tabindex="0" role="region" aria-label="Resumo por convênio">
                 <table>
-                    <thead>
-                        <tr>
-                            <th rowspan="2" scope="col">Categoria</th>
-                            {% for group in groups %}
-                                <th colspan="3" scope="colgroup">{{ group }}</th>
-                            {% endfor %}
-                            <th rowspan="2" scope="col">Exportação</th>
-                        </tr>
-                        <tr>
-                            {% for group in groups %}
-                                <th scope="col">Qtd</th>
-                                <th scope="col">Valor</th>
-                                <th scope="col">%</th>
-                            {% endfor %}
-                        </tr>
-                    </thead>
+                    <thead><tr><th scope="col">Convênio</th><th scope="col">Registros</th><th scope="col">Valor bruto</th></tr></thead>
                     <tbody>
-                        {% for key,label,metrics in rows %}
-                            <tr{% if key in ('venda','digitacao') %} class="base" {% endif %}>
-                            <th scope="row">{{ label }}</th>{% if api_limited and key != "venda" %}<td colspan="13">Indisponível na API</td>{% else %}
-                            {% for count,value,pct in metrics %}
-                                <td>{{ count }}</td>
-                                <td>R$ {{ ('{:,.2f}'.format(value)).replace(',', '@').replace('.', ',').replace('@', '.') }}
-                                </td>
-                                <td>{{ (pct|string).replace('.', ',') ~ '%' if pct is not none else '—' }}</td>
-                            {% endfor %}
-                            <td><a aria-label="Baixar analítico de {{ label }}"
-                                    href="{{ url_for('export',kind=key,**f) }}">Baixar analítico</a></td>
-                            {% endif %}</tr>
+                        {% for key, label in groups.items() %}
+                        {% set count, gross = breakdown.get(key, (0, 0)) %}
+                        <tr{% if key == selected %} class="base"{% endif %}>
+                            <th scope="row"><a href="{{ url_for('index', grupo=key, _anchor='detalhe', **f) }}"{% if key == selected %} aria-current="true"{% endif %}>{{ label }}</a></th>
+                            <td>{{ count }}</td><td>{{ gross|reais }}</td>
+                        </tr>
                         {% endfor %}
+                        <tr class="base">
+                            <th scope="row"><a href="{{ url_for('index', _anchor='detalhe', **f) }}"{% if not selected %} aria-current="true"{% endif %}>Total</a></th>
+                            <td>{{ total_count }}</td><td>{{ total_gross|reais }}</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
         </section>
+        <section aria-labelledby="detalhe">
+            <div class="bar">
+                <h2 id="detalhe">Detalhe das vendas{% if selected %} · {{ groups[selected] }}{% endif %}</h2>
+                {% if selected %}
+                <a href="{{ url_for('index', _anchor='detalhe', **f) }}">Mostrar todos os convênios</a>
+                {% endif %}
+                <a class="button" href="{{ url_for('export', kind='venda', grupo=selected, **f) }}">Baixar analítico</a>
+            </div>
+            {% if composition %}
+            <div class="scroll" tabindex="0" role="region" aria-label="Composição por convênio">
+                <table>
+                    <caption>Composição do grupo</caption>
+                    <thead><tr><th scope="col">Convênio original</th><th scope="col">Registros</th><th scope="col">Valor bruto</th></tr></thead>
+                    <tbody>
+                        {% for label, (count, gross) in composition %}
+                        <tr><th scope="row">{{ label }}</th><td>{{ count }}</td><td>{{ gross|reais }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+            {% if not detail %}
+            <p>Nenhuma venda encontrada para os filtros aplicados.</p>
+            {% else %}
+            <div class="scroll" tabindex="0" role="region" aria-label="Registros de vendas">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Data</th><th scope="col">NR</th><th scope="col">Convênio original</th>
+                        <th scope="col">Via</th><th scope="col">Operação</th><th scope="col">Valor bruto</th><th scope="col">Valor líquido</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for sale in detail %}
+                        <tr>
+                            <th scope="row">{{ sale.data_venda|data_venda_br }}</th>
+                            <td>{{ sale.nr }}</td><td>{{ sale.convenio }}</td><td>{{ sale.via }}</td><td>{{ sale.operacao }}</td>
+                            <td>{{ sale.bruto|reais }}</td><td>{{ sale.liquido|reais }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <nav class="pagination" aria-label="Paginação das vendas">
+                {% if page > 1 %}
+                <a class="page-arrow" aria-label="Página anterior" rel="prev" href="{{ url_for('index', grupo=selected, pagina=page-1, _anchor='detalhe', **f) }}">←</a>
+                {% else %}
+                <span class="page-arrow" aria-hidden="true">←</span>
+                {% endif %}
+                <span>{{ first_record }}–{{ last_record }} de {{ detail_count }} registros · Página {{ page }} de {{ page_count }}</span>
+                {% if page < page_count %}
+                <a class="page-arrow" aria-label="Próxima página" rel="next" href="{{ url_for('index', grupo=selected, pagina=page+1, _anchor='detalhe', **f) }}">→</a>
+                {% else %}
+                <span class="page-arrow" aria-hidden="true">→</span>
+                {% endif %}
+            </nav>
+            {% endif %}
+        </section>
         {% endif %}
     </main>
-
+</body>
 </html>

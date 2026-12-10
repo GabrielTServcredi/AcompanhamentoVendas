@@ -80,3 +80,14 @@ a { color: var(--accent); font-weight: 650; text-underline-offset: 3px; }
 #theme svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 #theme .theme-sun, :root[data-theme="dark"] #theme .theme-moon { display: none; }
 :root[data-theme="dark"] #theme .theme-sun { display: block; }
+
+section + section { margin-top: 20px; }
+caption { text-align: left; font-weight: 650; padding: 12px 20px; }
+td:last-child { text-align: right; }
+thead th:first-child { text-align: left; padding-left: 20px; }
+thead th:not(:first-child) { text-align: right; }
+
+.pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; color: var(--muted); text-align: center; }
+.page-arrow { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; }
+a.page-arrow:hover { background: var(--highlight); }
+span.page-arrow { opacity: .55; }

@@ -1,16 +1,38 @@
 from io import BytesIO
 from datetime import date
+from decimal import Decimal
 import re
 from flask import Flask, request, render_template, send_file, abort
 from openpyxl import Workbook
-from sales import CATEGORIES, VIAS, CANCELAMENTOS, summary, filtered_sales
+from sales import CATEGORIES, VIAS, CANCELAMENTOS, filtered_sales
 from database import backend, execute
 from sales_api import ApiError
 
 
 app = Flask(__name__)
 app.config['TRUSTED_HOSTS'] = ['localhost', '127.0.0.1']
-groups = ('INSS', 'Exército', 'Outros', 'Total')
+groups = {'inss': 'INSS', 'exercito': 'Exército', 'outros': 'Outros'}
+
+def sales_group(record):
+    convenio = (record['convenio'] or '').strip().lower().replace('é', 'e')
+    return convenio if convenio in ('inss', 'exercito') else 'outros'
+
+def totals(records, group_by):
+    result = {}
+    for record in records:
+        key = group_by(record)
+        count, gross = result.get(key, (0, 0))
+        result[key] = (count + 1, gross + record['bruto'])
+    return result
+
+@app.template_filter('reais')
+def reais(cents):
+    amount = Decimal(cents or 0) / 100
+    return 'R$ ' + f'{amount:,.2f}'.translate(str.maketrans(',.', '.,'))
+
+@app.template_filter('data_venda_br')
+def data_venda_br(value):
+    return date.fromisoformat(str(value)[:10]).strftime('%d/%m/%Y')
 
 @app.after_request
 def headers(response):
@@ -46,9 +68,28 @@ def api_error(error):
 @app.get('/')
 def index():
     values, error = filters(default=True)
-    search_submitted = bool(request.args)
-    return render_template('index.html', f=values, error=error, vias=VIAS, groups=groups,
-        rows=summary(execute, values) if search_submitted and not error else [], api_limited=backend == "api"), 400 if error else 200
+    selected = request.args.get('grupo', '')
+    if selected and selected not in groups:
+        error = 'Selecione um grupo de convênios válido.'
+    searched = bool(request.args) and not error
+    records = filtered_sales(execute, values, 'venda') if searched else []
+    breakdown = totals(records, sales_group)
+    detail = [record for record in records if not selected or sales_group(record) == selected]
+    composition = totals(detail, lambda record: record['convenio'] or 'Sem convênio') if selected else {}
+    page_size = 30
+    detail_count = len(detail)
+    page_count = max(1, (detail_count + page_size - 1) // page_size)
+    page = min(max(request.args.get('pagina', 1, type=int), 1), page_count)
+    offset = (page - 1) * page_size
+    return render_template(
+        'index.html', f=values, error=error, vias=VIAS, groups=groups,
+        searched=searched, selected=selected, breakdown=breakdown,
+        detail=detail[offset:offset + page_size], page=page, page_count=page_count,
+        detail_count=detail_count, first_record=offset + 1,
+        last_record=min(offset + page_size, detail_count),
+        composition=sorted(composition.items()), total_count=len(records),
+        total_gross=sum(record['bruto'] for record in records),
+    ), 400 if error else 200
 
 DETAIL = dict(zip(
     'DATA|NOME|CPF|MATRÍCULA|BANCO|CONVÊNIO|OPERAÇÃO|CREDOR|PARCELAS|PMT ATUAL|VL PARCELA|BRUTO|LÍQUIDO|DATA ENVIO (VISITA)|VIA|OBS|TABELA|TAXA|UF|CIDADE|TELS|VENDEDOR|STATUS ANÁLISE|COD VENDA|NR FECHAMENTO'.split('|'),
@@ -69,22 +110,27 @@ def export(kind):
     values, error = filters()
     if error:
         abort(400, error)
+    selected = request.args.get('grupo', '')
+    if selected and (kind != 'venda' or selected not in groups):
+        abort(400, 'Selecione um grupo de convênios válido.')
     book = Workbook()
     sheet = book.active
     sheet.title = 'Resumo' if kind == 'resumo' else 'Analítico'
     if kind == 'resumo':
-        append(sheet, ['Categoria'] + [f'{g} {m}' for g in groups for m in ('Qtd','Valor','%')])
-        for _, label, metrics in summary(execute, values):
-            if backend == "api" and label != CATEGORIES["venda"][0]:
-                append(sheet, [label, "Indisponível na API"])
-                continue
-            append(sheet, [label] + [v for count, amount, pct in metrics
-                for v in (count, amount, None if pct is None else pct / 100)])
-            for col in (4,7,10,13):
-                sheet.cell(sheet.max_row, col).number_format = '0.00%'
+        records = filtered_sales(execute, values, 'venda')
+        breakdown = totals(records, sales_group)
+        append(sheet, ['Convênio', 'Registros', 'Valor bruto'])
+        for key, label in groups.items():
+            count, gross = breakdown.get(key, (0, 0))
+            append(sheet, [label, count, Decimal(gross) / 100])
+        append(sheet, ['Total', len(records), Decimal(sum(row['bruto'] for row in records)) / 100])
+        for cell in sheet['C'][1:]:
+            cell.number_format = '"R$" #,##0.00'
     else:
         append(sheet, DETAIL)
         for record in filtered_sales(execute, values, kind):
+            if selected and sales_group(record) != selected:
+                continue
             item = dict(record)
             item['status'] = item['adm']
             if item['adm'] in ('OK','CLIENTE ACEITOU NOVOS VALORES','DADOS BANCARIOS CONFIRMADOS','DOC. REGULARIZADO'):
@@ -101,6 +147,8 @@ def export(kind):
     meta = book.create_sheet('Filtros')
     for label, key in zip(('Data inicial','Data final','Via','NR'), values):
         append(meta, (label, values[key] or 'Todos'))
+    if selected:
+        append(meta, ('Convênio', groups[selected]))
     output = BytesIO()
     book.save(output)
     output.seek(0)
