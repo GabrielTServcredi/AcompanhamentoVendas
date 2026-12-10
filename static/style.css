@@ -68,7 +68,7 @@ thead { color: white; background: var(--table-head); }
 tbody th { text-align: left; padding-left: 20px; }
 td { text-align: right; }
 td:last-child { text-align: center; }
-tbody tr:nth-child(even) { background: var(--stripe); }
+tbody tr:nth-child(even of :not([hidden])) { background: var(--stripe); }
 tbody tr.base { background: var(--highlight); font-weight: 650; }
 a { color: var(--accent); font-weight: 650; text-underline-offset: 3px; }
 .error { color: var(--error); }
