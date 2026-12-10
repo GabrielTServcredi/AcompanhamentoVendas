@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Acompanhamento de vendas</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}" defer></script>
+</head>
+
+<body>
+    <header>
+        <div class="top"><span>Operações comerciais</span><button type="button" id="theme" aria-label="Ativar tema escuro" hidden>
+  <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/></svg>
+  <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+</button></div>
+    </header>
+    <main>
+        <h1>Acompanhamento de vendas</h1>
+        <form method="get" action="/">
+            <label>Data inicial<input name="inicio" type="date" required value="{{ f.inicio }}"></label>
+            <label>Data final<input name="fim" type="date" required value="{{ f.fim }}"></label>
+            <label>Via
+                <select name="via">
+                    <option value="">Todas</option>
+                    {% for via in vias %}
+                        <option {% if f.via==via %}selected{% endif %}>
+                            {{ via }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>NR<input name="nr" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" placeholder="Ex. 000001"
+                    value="{{ f.nr }}"></label>
+            <button>Buscar</button>
+        </form>
+        {% if error %}
+            <p role="alert" class="error">{{ error }}</p>
+        {% elif not rows %}
+        <p>Selecione o período e clique em Buscar para consultar as vendas.</p>
+        {% else %}
+        <section>
+            <div class="bar">
+                <h2>Resumo por categoria</h2>
+                <a class="button" href="{{ url_for('export',kind='resumo',**f) }}">Baixar resumo</a>
+            </div>
+            {% if not rows[0][2][3][0] %}
+                <p>Nenhuma venda encontrada para os filtros aplicados.</p>
+            {% endif %}
+            <div class="scroll" tabindex="0" role="region" aria-label="Categorias de vendas">
+                <table>
+                    <thead>
+                        <tr>
+                            <th rowspan="2" scope="col">Categoria</th>
+                            {% for group in groups %}
+                                <th colspan="3" scope="colgroup">{{ group }}</th>
+                            {% endfor %}
+                            <th rowspan="2" scope="col">Exportação</th>
+                        </tr>
+                        <tr>
+                            {% for group in groups %}
+                                <th scope="col">Qtd</th>
+                                <th scope="col">Valor</th>
+                                <th scope="col">%</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for key,label,metrics in rows %}
+                            <tr{% if key in ('venda','digitacao') %} class="base" {% endif %}>
+                            <th scope="row">{{ label }}</th>{% if api_limited and key != "venda" %}<td colspan="13">Indisponível na API</td>{% else %}
+                            {% for count,value,pct in metrics %}
+                                <td>{{ count }}</td>
+                                <td>R$ {{ ('{:,.2f}'.format(value)).replace(',', '@').replace('.', ',').replace('@', '.') }}
+                                </td>
+                                <td>{{ (pct|string).replace('.', ',') ~ '%' if pct is not none else '—' }}</td>
+                            {% endfor %}
+                            <td><a aria-label="Baixar analítico de {{ label }}"
+                                    href="{{ url_for('export',kind=key,**f) }}">Baixar analítico</a></td>
+                            {% endif %}</tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+    </main>
+
+</html>
