@@ -3,6 +3,8 @@ from contextlib import closing
 from datetime import date, timedelta
 from uuid import uuid4
 
+MAX_REPORT_ROWS = 10_000
+
 VIAS = ("MOTOBOY", "CORREIO", "LOCAL", "EMAIL", "EMAIL-CORREIO", "EMAIL-MOTOBOY", "LOJA", "DIGITAL")
 CONVENIOS = ("INSS", "EXERCITO", "OUTROS")
 CANCELAMENTOS = (

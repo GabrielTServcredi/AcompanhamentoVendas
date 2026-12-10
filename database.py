@@ -5,8 +5,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from sales_api import execute_api
-from sales import create_demo_database, execute as execute_demo
+from sales_api import ReportLimitError, execute_api
+from sales import MAX_REPORT_ROWS, create_demo_database, execute as execute_demo
 
 load_dotenv(Path(__file__).with_name(".env"))
 backend = os.getenv("SALES_DB_BACKEND", "demo").strip().lower()
@@ -40,6 +40,9 @@ def execute(sql, parameters=None):
             cursor = connection.cursor()
             cursor.execute(query, *arguments)
             columns = [column[0].lower() for column in cursor.description]
-            return [dict(zip(columns, row)) for row in cursor.fetchall()]
+            rows = cursor.fetchmany(MAX_REPORT_ROWS + 1)
+            if len(rows) > MAX_REPORT_ROWS:
+                raise ReportLimitError("O resultado tem registros demais. Reduza o período da busca.", code="row_limit")
+            return [dict(zip(columns, row)) for row in rows]
     except pyodbc.Error:
         raise RuntimeError("Falha na conexão ou na consulta do SQL Server.") from None

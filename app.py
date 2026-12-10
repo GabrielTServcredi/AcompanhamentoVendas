@@ -11,6 +11,7 @@ from sales_api import ApiError
 
 app = Flask(__name__)
 app.config['TRUSTED_HOSTS'] = ['localhost', '127.0.0.1']
+MAX_REPORT_DAYS = 365
 groups = {'inss': 'INSS', 'exercito': 'Exército', 'outros': 'Outros'}
 
 def sales_group(record):
@@ -54,6 +55,8 @@ def filters(default=False):
             raise ValueError
     except ValueError:
         return values, 'Informe um intervalo de datas válido.'
+    if (dates[1] - dates[0]).days >= MAX_REPORT_DAYS:
+        return values, f'Informe um período de até {MAX_REPORT_DAYS} dias.'
     if len(values['via']) > 80:
         return values, 'Informe uma via de até 80 caracteres.'
     values['via'] = values['via'].upper()
@@ -67,7 +70,7 @@ def filters(default=False):
 @app.errorhandler(ApiError)
 def api_error(error):
     values = {key: request.args.get(key, '') for key in ('inicio', 'fim', 'via', 'nr')}
-    return render_template('index.html', f=values, error=str(error), groups=groups, rows=[]), 502
+    return render_template('index.html', f=values, error=str(error), groups=groups, rows=[]), error.status_code
 
 @app.get('/')
 def index():

@@ -85,7 +85,7 @@
                         {% for sale in detail %}
                         <tr data-row-group="{{ sales_group(sale) }}"{% if selected and sales_group(sale) != selected %} hidden{% endif %}>
                             <th scope="row">{{ sale.data_venda|data_venda_br }}</th>
-                            <td>{{ sale.nr }}</td><td>{{ sale.convenio }}</td><td>{{ sale.via }}</td><td>{{ sale.operacao }}</td>
+                            <td>{{ sale.nr }}</td><td>{{ sale.convenio }}</td><td>{{ sale.via or "SEM VIA" }}</td><td>{{ sale.operacao }}</td>
                             <td>{{ sale.bruto|reais }}</td><td>{{ sale.liquido|reais }}</td>
                         </tr>
                         {% endfor %}

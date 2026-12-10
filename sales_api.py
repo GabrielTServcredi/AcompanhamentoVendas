@@ -1,19 +1,34 @@
+import json
+import logging
 import os
 import ssl
 import sqlite3
 from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal
+from time import monotonic
+from uuid import uuid4
 from unicodedata import normalize, combining
 
 import requests
 
-from sales import CANCELAMENTOS, CONVENIOS, create_demo_database
+from sales import CANCELAMENTOS, MAX_REPORT_ROWS, create_demo_database
 
 URL = "https://apisistemas.scrweb.servcredi.lan:443/Sql/SqlQuery"
 
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+REQUEST_BUDGET_SECONDS = 35
+logger = logging.getLogger(__name__)
+
 class ApiError(RuntimeError):
-    pass
+    def __init__(self, message, *, code="invalid_response", status_code=502):
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+
+class ReportLimitError(ApiError):
+    def __init__(self, message, *, code):
+        super().__init__(message, code=code, status_code=422)
 
 class SystemTrustAdapter(requests.adapters.HTTPAdapter):
     def init_poolmanager(self, *args, **kwargs):
@@ -30,16 +45,16 @@ def response_rows(payload):
     if (not isinstance(status, list) or len(status) != 1
             or not isinstance(status[0], dict)
             or str(status[0].get("status", "")).strip().upper() not in {"OK", "SUCESSO", "SUCCESS"}):
-        if isinstance(status, list) and status and isinstance(status[0], dict):
-            description = status[0].get("desc_status")
-            if description is not None:
-                print(f"[SqlQuery] desc_status: {description!r}", flush=True)
-        raise ApiError("A API informou que a execução da procedure não foi bem-sucedida.")
+        raise ApiError("A API informou que a execução da procedure não foi bem-sucedida.", code="procedure_error")
     rows = response.get("Table")
     if rows is None:
         return []
-    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+    if not isinstance(rows, list):
         raise ApiError("A API retornou uma tabela inválida.")
+    if len(rows) > MAX_REPORT_ROWS:
+        raise ReportLimitError("O resultado tem registros demais. Reduza o período da busca.", code="row_limit")
+    if any(not isinstance(row, dict) for row in rows):
+        raise ApiError("A API retornou registros inválidos.")
     return rows
 
 
@@ -57,7 +72,7 @@ ALIASES = {
     "imagem": ("checklist_imagem",), "cancelamento": ("status_analise",),
 }
 MONEY = {"bruto", "liquido", "pmt_atual", "vl_parcela", "taxa"}
-REQUIRED = {"nr", "data_venda", "convenio", "via", "bruto"}
+REQUIRED = {"nr", "data_venda", "convenio", "bruto"}
 
 def normalized(record, columns):
     source = {key_name(k): v for k, v in record.items()}
@@ -79,18 +94,46 @@ def normalized(record, columns):
                          else date.fromisoformat(text)).isoformat()
             else:
                 value = None
-        elif name in ("digitacao", "adm", "imagem", "cancelamento", "convenio", "via"):
+        elif name == "via":
+            value = str(value).strip().upper() if value is not None else ""
+        elif name in ("digitacao", "adm", "imagem", "cancelamento", "convenio"):
             value = str(value).strip().upper() if value else None
             if name == "cancelamento" and value not in CANCELAMENTOS:
                 value = None
         else:
             value = str(value) if value is not None else ""
-        if name in ("nr", "data_venda", "bruto", "via") and (value is None or value == "" or (name == "bruto" and source.get(match) is None)):
+        if name in ("nr", "data_venda", "bruto") and (value is None or value == "" or (name == "bruto" and source.get(match) is None)):
             raise ApiError(f"A resposta da API contém valor ausente em {name}.")
         result.append(value)
     return result
 
+def read_response(response, started):
+    if response.status_code != 200:
+        raise ApiError(f"A API respondeu com HTTP {response.status_code}.", code=f"http_{response.status_code}")
+    content = bytearray()
+    for chunk in response.iter_content(chunk_size=64 * 1024):
+        if monotonic() - started > REQUEST_BUDGET_SECONDS:
+            raise ApiError("A consulta à API demorou demais. Reduza o período da busca.", code="deadline")
+        if len(content) + len(chunk) > MAX_RESPONSE_BYTES:
+            raise ReportLimitError("A resposta da API é grande demais. Reduza o período da busca.", code="byte_limit")
+        content.extend(chunk)
+    try:
+        return response_rows(json.loads(content))
+    except (ValueError, RecursionError):
+        raise ApiError("A API retornou um JSON inválido.", code="invalid_json") from None
+
 def execute_api(sql, filters):
+    started = monotonic()
+    try:
+        return _execute_api(sql, filters, started)
+    except ApiError as error:
+        reference = uuid4().hex[:12]
+        elapsed_ms = round((monotonic() - started) * 1000)
+        logger.warning("SqlQuery falhou: referencia=%s status=%s duracao_ms=%d",
+                       reference, error.code, elapsed_ms)
+        raise ApiError(f"{error} Referência: {reference}.", status_code=error.status_code) from None
+
+def _execute_api(sql, filters, started):
     token = (os.getenv("SQL_AUTH") or os.getenv("API_AUTH_TOKEN") or "").strip()
     if not token:
         raise ApiError("Configure SQL_AUTH no .env.")
@@ -99,17 +142,16 @@ def execute_api(sql, filters):
     try:
         with requests.Session() as session:
             session.mount(URL, SystemTrustAdapter())
-            response = session.post(URL, json=payload, headers={"Authorization": token},
-                                    verify=os.getenv("REQUESTS_CA_BUNDLE") or os.getenv("API_CA_BUNDLE") or True, timeout=(5, 30),
-                                    allow_redirects=False)
-            if response.status_code != 200:
-                raise ApiError(f"A API respondeu com HTTP {response.status_code}.")
-
-            records = response_rows(response.json())
+            with session.post(
+                URL, json=payload, headers={"Authorization": token},
+                verify=os.getenv("REQUESTS_CA_BUNDLE") or os.getenv("API_CA_BUNDLE") or True,
+                timeout=(5, 10), allow_redirects=False, stream=True,
+            ) as response:
+                records = read_response(response, started)
     except requests.exceptions.SSLError:
-        raise ApiError("Não foi possível validar o certificado da API. Configure API_CA_BUNDLE com a CA corporativa.") from None
+        raise ApiError("Não foi possível validar o certificado da API. Configure API_CA_BUNDLE com a CA corporativa.", code="tls_error") from None
     except (requests.RequestException, OSError):
-        raise ApiError("Falha ao consultar a API de vendas.") from None
+        raise ApiError("Falha ao consultar a API de vendas.", code="request_error") from None
 
     _, connection = create_demo_database(seed=False)
     with closing(connection):
